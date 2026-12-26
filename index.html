@@ -10,6 +10,35 @@
     <link rel="icon" type="image/png" sizes="192x192" href="icon-192x192.png">
     <meta name="theme-color" content="#6fe0a8">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <script>
+    // ===== DESEMPENHO: "modo leve" para celulares fracos (mesmo padrao do DigitaHinos Violino/Piano) =====
+    // Prioridade: ?lite=1 / ?lite=0 (so nesta visita) > escolha do botao (guardada) > automatico
+    // em aparelho fraco (memoria <= 2 GB ou <= 4 nucleos). O botao ⚡ no topo forca ligado/desligado.
+    window.LITE=(function(){
+        try{ var q=new URLSearchParams(location.search).get('lite'); if(q==='1') return true; if(q==='0') return false; }catch(e){}
+        try{ var v=localStorage.getItem('viola-caipira-lite'); if(v==='1') return true; if(v==='0') return false; }catch(e){}
+        var mem=navigator.deviceMemory||0, cores=navigator.hardwareConcurrency||0;
+        return (mem>0&&mem<=2)||(cores>0&&cores<=4);
+    })();
+    if(window.LITE) document.documentElement.classList.add('lite');
+    // Audio no modo leve: buffer grande ("playback") + antecedencia maior no agendamento,
+    // para o som nao picotar quando o celular demora a desenhar um quadro.
+    if(window.LITE&&window.Tone){
+        try{
+            var ctx=new Tone.Context({latencyHint:'playback', lookAhead:0.6});
+            Tone.setContext(ctx); ctx.lookAhead=0.6;
+            try{ ctx.rawContext.addEventListener('statechange',function(){ if(ctx.rawContext.state!=='running'&&!document.hidden){ try{ ctx.rawContext.resume(); }catch(e){} } }); }catch(e){}
+            document.addEventListener('visibilitychange',function(){ if(!document.hidden&&ctx.rawContext.state!=='running'){ try{ ctx.rawContext.resume(); }catch(e){} } });
+        }catch(e){ console.warn('contexto de audio padrao', e); }
+    }
+    // Desenho: sombras/brilhos (shadowBlur) sao o recurso mais pesado do canvas em celular fraco
+    if(window.LITE&&window.CanvasRenderingContext2D){
+        try{
+            var d=Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype,'shadowBlur');
+            if(d&&d.set) Object.defineProperty(CanvasRenderingContext2D.prototype,'shadowBlur',{configurable:true,enumerable:d.enumerable,get:d.get,set:function(){ d.set.call(this,0); }});
+        }catch(e){}
+    }
+    </script>
     <script src="pro-config.js"></script>
     <style>
         @import url('https://cdn.jsdelivr.net/fontsource/fonts/inter@5/latin.css');
@@ -91,6 +120,16 @@
             transition:all 0.2s; flex-shrink:0;
         }
         .theme-btn:hover { background:var(--bg-btn-hover); transform:scale(1.1); }
+        /* MODO LEVE (html.lite): sem animacoes/transicoes/sombras/backdrop-filter.
+           Nao muda cores nem layout; so tira o trabalho pesado de desenho. */
+        html.lite *, html.lite *::before, html.lite *::after {
+            animation:none !important; transition:none !important;
+            box-shadow:none !important; text-shadow:none !important;
+            backdrop-filter:none !important; -webkit-backdrop-filter:none !important;
+        }
+        html.lite .spinner { animation:spin 0.8s linear infinite !important; }
+        .offline-btn { white-space:nowrap; }
+        .offline-btn[disabled] { opacity:.65; cursor:wait; }
 
         /* VIEWS */
         .view { display:none; flex:1; flex-direction:column; overflow:hidden; min-height:0; }
@@ -657,6 +696,8 @@ body.light #tmPage .ch-cell span{color:#8a5a00;}
         <span class="file-name" id="fileName"></span>
         <button class="tab-btn" id="proBtn" title="Modo Pro: todos os hinos completos">⭐ Pro</button>
         <button class="tab-btn" id="hinosBtn" title="Biblioteca de hinos">📖 <span>Hinos</span></button>
+        <button class="tab-btn offline-btn" data-offline-btn title="Baixar os áudios das duas violas (aço e nylon, cerca de 9 MB) para tocar sem internet">⬇ <span>Baixar áudios para usar offline</span></button>
+        <button class="theme-btn" id="liteBtn" title="Modo leve: para celulares fracos (som sem picotar)" aria-pressed="false">⚡</button>
         <button class="theme-btn" id="themeBtn" title="Alternar modo claro/escuro">🌙</button>
         <label class="file-label">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -696,6 +737,7 @@ body.light #tmPage .ch-cell span{color:#8a5a00;}
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
                         PIX — Apoiar
                     </button>
+                    <button class="btn-install offline-btn" data-offline-btn title="Baixar os áudios das duas violas (aço e nylon, cerca de 9 MB) para tocar sem internet">⬇ Baixar áudios para usar offline</button>
                     <button class="btn-install hidden" id="btnInstall">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                         Instalar App
@@ -1469,7 +1511,13 @@ function vgSources(){ const f=VG_FOLDER[VG_TYPE]; return [
 async function guitarUrls(base){
     const names=[];
     for(let o=1;o<=6;o++) ['C','Cs','D','Ds','E','F','Fs','G','Gs','A','As','B'].forEach(n=>names.push(n+o));
-    const ok=await Promise.all(names.map(n=>fetch(base+n+'.mp3',{method:'HEAD'}).then(r=>r.ok?n:null).catch(()=>null)));
+    // Offline: a sondagem HEAD falha, mas os audios baixados pelo botao offline estao no
+    // Cache Storage — nesse caso vale o que estiver guardado (senao o som nao tocava offline).
+    const ok=await Promise.all(names.map(async n=>{
+        try{ const r=await fetch(base+n+'.mp3',{method:'HEAD'}); if(r.ok) return n; }catch(e){}
+        try{ if('caches' in window && await caches.match(base+n+'.mp3')) return n; }catch(e){}
+        return null;
+    }));
     const u={}; ok.filter(Boolean).forEach(n=>{ u[n.replace('s','#')]=n+'.mp3'; });
     if(!Object.keys(u).length) throw new Error('sem amostras');
     return u;
@@ -1493,9 +1541,11 @@ async function getOutChain(){
     let head=Tone.getDestination();
     try{
         const limiter=new Tone.Limiter(-1).connect(head); head=limiter;
-        const reverb=new Tone.Reverb({decay:2.2,preDelay:0.012,wet:0.16}).connect(head);
-        await reverb.generate();
-        head=reverb;
+        if(!window.LITE){   // reverb (convolucao) e pesado: no modo leve fica desligado
+            const reverb=new Tone.Reverb({decay:2.2,preDelay:0.012,wet:0.16}).connect(head);
+            await reverb.generate();
+            head=reverb;
+        }
     }catch(e){}
     outChain=head; return head;
 }
@@ -1558,7 +1608,7 @@ window.addEventListener('online',()=>{ if(!state.piano){ samplerPromise=null; in
 
 // ======================== CANVAS RESIZE ========================
 function resizeCanvases(){
-    const dpr=window.devicePixelRatio||1;
+    const dpr=Math.min(window.devicePixelRatio||1, window.LITE?1.5:2.5);   // modo leve: menos pixels = menos trabalho por quadro
     const mr=canvasContainer.getBoundingClientRect();
     mainCanvas.width=mr.width*dpr; mainCanvas.height=mr.height*dpr;
     mainCanvas.style.width=mr.width+'px'; mainCanvas.style.height=mr.height+'px';
@@ -2191,11 +2241,11 @@ async function proRender(){
         box.innerHTML='<div class="pro-ok">✓ Pro ativo neste aparelho</div><p class="pro-p">Todos os hinos estão liberados, completos e com qualquer voz, e o PDF da tablatura está disponível (botão 📄 PDF no player).</p><p class="pro-p pro-small">Código: <b></b><br>Aparelho: '+dev+'<br>O acesso continua mesmo se você desinstalar o app ou limpar os dados (basta digitar o mesmo código neste aparelho, ou ele é restaurado sozinho no app instalado). O código não funciona em outro aparelho.</p>';
         box.querySelector('b').textContent=PRO.code; return;
     }
-    const msgTop=proReason==='fim'?'Fim da prévia de '+PRO_CFG.previewSec+' segundos.':proReason==='seek'?'A prévia grátis toca só os primeiros '+PRO_CFG.previewSec+' segundos.':proReason==='pdf'?'O PDF da tablatura é exclusivo do modo Pro.':'';
+    const msgTop=proReason==='fim'?'Fim da prévia de '+PRO_CFG.previewSec+' segundos.':proReason==='seek'?'A prévia grátis toca só os primeiros '+PRO_CFG.previewSec+' segundos.':proReason==='pdf'?'O PDF da tablatura é exclusivo do modo Pro.':proReason==='score'?'A partitura completa é exclusiva do modo Pro.':'';
     const configured=/^https?:/.test(PRO_CFG.scriptUrl)&&PRO_CFG.pixKey&&PRO_CFG.pixKey!=='SUA_CHAVE_PIX';
     let dev=''; try{ dev=await proDevice(); }catch(e){}
     box.innerHTML=(msgTop?'<div class="pro-top">'+msgTop+'</div>':'')+
-      '<p class="pro-p"><b>Grátis:</b> hinos 1 a '+PRO_CFG.freeHinos+' completos e '+PRO_CFG.previewSec+' s de prévia nos demais (todas as vozes).<br><b>Pro:</b> todos os hinos completos, com qualquer voz, e download do PDF da tablatura (não há amostra no modo grátis). Pagamento único via Pix'+(price?' · <b>'+price+'</b>':'')+'.</p>'+
+      '<p class="pro-p"><b>Grátis:</b> hinos 1 a '+PRO_CFG.freeHinos+' completos e '+PRO_CFG.previewSec+' s de prévia nos demais (todas as vozes).<br><b>Pro:</b> todos os hinos completos, com qualquer voz, e partitura completa e download do PDF da tablatura (no modo grátis a partitura fica desfocada após o 1º sistema). Pagamento único via Pix'+(price?' · <b>'+price+'</b>':'')+'.</p>'+
       (configured?'':'<p class="pro-p pro-warn">Atenção: o dono do app ainda não preencheu o arquivo pro-config.js (chave Pix e endereço do script).</p>')+
       '<div class="pro-step"><span>1</span><div><b>Pague via Pix</b><div class="pro-row"><button class="pro-btn" id="proCopyPix">Copiar Pix copia e cola</button><button class="pro-btn sec" id="proCopyKey">Copiar chave</button></div><div class="pro-small" id="proKeyTxt"></div></div></div>'+
       '<div class="pro-step"><span>2</span><div><b>Envie o comprovante</b><div class="pro-row"><a class="pro-btn" id="proWa" target="_blank" rel="noopener">Enviar no WhatsApp</a></div><div class="pro-small">Você recebe um código de uso único.</div></div></div>'+
@@ -2367,12 +2417,18 @@ function seekTo(newTime){
 }
 
 // ======================== ANIMATION (sync via Transport) ========================
+let _lastDraw=0;
 function animate(){
     if(!state.isPlaying) return;
     // Transport.seconds = time elapsed since Transport.start(), not scaled by speed
     state.currentTime = state.pausedAt + Tone.Transport.seconds * state.speed;
     if(state.currentTime>=state.duration){ stopPlayback(); return; }
     if(state.currentTime>=proLimit()){ stopPlayback(); proPaywall('fim'); return; }
+    if(window.LITE){   // modo leve: desenha no max. ~30 quadros/s (o som continua exato, o relogio e o do audio)
+        const t=performance.now();
+        if(t-_lastDraw<32){ state.animFrameId=requestAnimationFrame(animate); return; }
+        _lastDraw=t;
+    }
     updateUI(); drawScene();
     state.animFrameId=requestAnimationFrame(animate);
 }
@@ -3507,7 +3563,7 @@ function renderPianoRoll(){
     const wrap=document.getElementById('prWrap');
     const spacer=document.getElementById('prSpacer');
     if(!canvas||!wrap) return;
-    const dpr=window.devicePixelRatio||1;
+    const dpr=Math.min(window.devicePixelRatio||1, window.LITE?1.5:2.5);   // modo leve: menos pixels = menos trabalho por quadro
     const {beatW,maxBeat,totalW,totalH}=getPRDimensions();
     // O "spacer" dá o tamanho total (para a rolagem); o canvas só cobre a área visível
     spacer.style.width=totalW+'px'; spacer.style.height=totalH+'px';
@@ -3673,7 +3729,7 @@ const prCanvas=document.getElementById('scoreCanvas');
 
 function getCanvasXY(e){
     const r=prCanvas.getBoundingClientRect();
-    const dpr=window.devicePixelRatio||1;
+    const dpr=Math.min(window.devicePixelRatio||1, window.LITE?1.5:2.5);   // modo leve: menos pixels = menos trabalho por quadro
     const clientX=e.touches?e.touches[0].clientX:e.clientX;
     const clientY=e.touches?e.touches[0].clientY:e.clientY;
     // canvas cobre só a área visível → soma a rolagem para obter coordenadas do conteúdo
@@ -4145,6 +4201,173 @@ themeBtn.addEventListener('click',()=>{
     if(state.midiLoaded) drawScene(); else { resizeCanvases(); }
 });
 
+// ======================== MODO LEVE (celulares fracos) ========================
+(function initLite(){
+    const b=document.getElementById('liteBtn'); if(!b) return;
+    const paint=()=>{ b.style.opacity=window.LITE?'1':'.45'; b.style.boxShadow=window.LITE?'0 0 0 2px #6fe0a8 inset':'none'; b.setAttribute('aria-pressed',window.LITE?'true':'false'); };
+    paint();
+    b.addEventListener('click',()=>{
+        const novo=!window.LITE;
+        const msg=novo?'Ligar o MODO LEVE?\nDeixa o app mais leve e o som sem picotar em celulares fracos (sem reverb e com animação mais simples).\n\nO app será reiniciado.'
+                      :'Desligar o MODO LEVE?\nVolta o visual completo e o reverb.\n\nO app será reiniciado.';
+        if(!confirm(msg)) return;
+        try{ localStorage.setItem('viola-caipira-lite',novo?'1':'0'); }catch(e){}
+        try{ const u=new URL(location.href); u.searchParams.delete('lite'); history.replaceState(null,'',u); }catch(e){}
+        location.reload();
+    });
+})();
+
+
+// ======================== AUDIOS OFFLINE ========================
+// Pre-baixa os 66 audios das duas violas (aco 37 + nylon 29, ~8,9 MiB) para o Cache Storage.
+// O nome do cache precisa ser o mesmo do sw.js (AUDIO_CACHE): ele NAO e apagado
+// quando o app atualiza, entao o download continua valendo nas versoes seguintes.
+// O soprano ao fundo (flauta/violino/harmonio) nao entra no botao (seriam ~14 MiB a mais);
+// ele fica guardado pelo sw.js depois do primeiro uso com internet.
+const AUDIO_CACHE='digitahinos-violacaipira-audios-v1';
+const TONE_JS_URL='https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js';
+const AUDIO_SOURCES=[
+    'https://nbrosowsky.github.io/tonejs-instruments/samples/',
+    'https://cdn.jsdelivr.net/gh/nbrosowsky/tonejs-instruments@master/samples/'
+];
+const AUDIO_FILES=[
+        'guitar-acoustic/D2.mp3',
+        'guitar-acoustic/Ds2.mp3',
+        'guitar-acoustic/E2.mp3',
+        'guitar-acoustic/F2.mp3',
+        'guitar-acoustic/Fs2.mp3',
+        'guitar-acoustic/G2.mp3',
+        'guitar-acoustic/Gs2.mp3',
+        'guitar-acoustic/A2.mp3',
+        'guitar-acoustic/As2.mp3',
+        'guitar-acoustic/B2.mp3',
+        'guitar-acoustic/C3.mp3',
+        'guitar-acoustic/Cs3.mp3',
+        'guitar-acoustic/D3.mp3',
+        'guitar-acoustic/Ds3.mp3',
+        'guitar-acoustic/E3.mp3',
+        'guitar-acoustic/F3.mp3',
+        'guitar-acoustic/Fs3.mp3',
+        'guitar-acoustic/G3.mp3',
+        'guitar-acoustic/Gs3.mp3',
+        'guitar-acoustic/A3.mp3',
+        'guitar-acoustic/As3.mp3',
+        'guitar-acoustic/B3.mp3',
+        'guitar-acoustic/C4.mp3',
+        'guitar-acoustic/Cs4.mp3',
+        'guitar-acoustic/D4.mp3',
+        'guitar-acoustic/Ds4.mp3',
+        'guitar-acoustic/E4.mp3',
+        'guitar-acoustic/F4.mp3',
+        'guitar-acoustic/Fs4.mp3',
+        'guitar-acoustic/G4.mp3',
+        'guitar-acoustic/Gs4.mp3',
+        'guitar-acoustic/A4.mp3',
+        'guitar-acoustic/As4.mp3',
+        'guitar-acoustic/B4.mp3',
+        'guitar-acoustic/C5.mp3',
+        'guitar-acoustic/Cs5.mp3',
+        'guitar-acoustic/D5.mp3',
+        'guitar-nylon/B1.mp3',
+        'guitar-nylon/D2.mp3',
+        'guitar-nylon/E2.mp3',
+        'guitar-nylon/Fs2.mp3',
+        'guitar-nylon/Gs2.mp3',
+        'guitar-nylon/A2.mp3',
+        'guitar-nylon/B2.mp3',
+        'guitar-nylon/Cs3.mp3',
+        'guitar-nylon/D3.mp3',
+        'guitar-nylon/E3.mp3',
+        'guitar-nylon/Fs3.mp3',
+        'guitar-nylon/G3.mp3',
+        'guitar-nylon/A3.mp3',
+        'guitar-nylon/B3.mp3',
+        'guitar-nylon/Cs4.mp3',
+        'guitar-nylon/Ds4.mp3',
+        'guitar-nylon/E4.mp3',
+        'guitar-nylon/Fs4.mp3',
+        'guitar-nylon/Gs4.mp3',
+        'guitar-nylon/A4.mp3',
+        'guitar-nylon/B4.mp3',
+        'guitar-nylon/Cs5.mp3',
+        'guitar-nylon/D5.mp3',
+        'guitar-nylon/E5.mp3',
+        'guitar-nylon/Fs5.mp3',
+        'guitar-nylon/G5.mp3',
+        'guitar-nylon/Gs5.mp3',
+        'guitar-nylon/A5.mp3',
+        'guitar-nylon/As5.mp3'
+];
+function paintOfflineBtns(txt,disabled){
+    document.querySelectorAll('[data-offline-btn]').forEach(b=>{
+        b.disabled=!!disabled;
+        const sp=b.querySelector('span'); if(sp) sp.textContent=txt; else b.textContent=txt;
+    });
+}
+async function offlineCount(){
+    if(!('caches' in window)) return -1;
+    try{
+        const cache=await caches.open(AUDIO_CACHE);
+        let n=0; for(const f of AUDIO_FILES){ if(await cache.match(AUDIO_SOURCES[0]+f)) n++; }
+        return n;
+    }catch(e){ return -1; }
+}
+let _offlineBusy=false;
+async function downloadAudiosOffline(){
+    if(_offlineBusy) return;
+    const total=AUDIO_FILES.length;
+    if(!('caches' in window)){
+        toast('Neste aparelho o cache offline não está disponível; carregando a viola…');
+        try{ await initSampler(); }catch(e){}
+        return;
+    }
+    _offlineBusy=true;
+    let done=0, ok=0;
+    const show=()=>paintOfflineBtns('Baixando áudios… '+done+'/'+total,true);
+    show();
+    try{ if(navigator.storage&&navigator.storage.persist) await navigator.storage.persist(); }catch(e){}
+    try{
+        const cache=await caches.open(AUDIO_CACHE);
+        try{ if(!(await cache.match(TONE_JS_URL))){ const r=await fetch(TONE_JS_URL); if(r.ok) await cache.put(TONE_JS_URL,r); } }catch(e){}
+        let i=0;
+        const worker=async()=>{
+            while(i<AUDIO_FILES.length){
+                const f=AUDIO_FILES[i++], key=AUDIO_SOURCES[0]+f;
+                try{
+                    if(await cache.match(key)){ ok++; }
+                    else{
+                        let saved=false;
+                        for(const base of AUDIO_SOURCES){
+                            try{
+                                const r=await fetch(base+f);
+                                if(r.ok){ await cache.put(key,r); saved=true; break; }
+                            }catch(e){}
+                        }
+                        if(saved) ok++;
+                    }
+                }catch(e){}
+                done++; show();
+            }
+        };
+        await Promise.all([worker(),worker(),worker(),worker()]);   // 4 por vez
+    }catch(e){}
+    _offlineBusy=false;
+    if(ok===total){
+        paintOfflineBtns('✓ Áudios offline ('+ok+'/'+total+')',false);
+        toast('Áudios baixados! A viola já toca sem internet ✓','success');
+        try{ if(!state.piano){ samplerPromise=null; initSampler(); } }catch(e){}
+    }else{
+        paintOfflineBtns('⚠ Áudios: '+ok+'/'+total+' — toque para tentar de novo',false);
+        toast('Não baixou tudo ('+ok+' de '+total+'). Confira a internet e toque no botão de novo.');
+    }
+}
+document.querySelectorAll('[data-offline-btn]').forEach(b=>b.addEventListener('click',downloadAudiosOffline));
+offlineCount().then(n=>{
+    const total=AUDIO_FILES.length;
+    if(n===total) paintOfflineBtns('✓ Áudios offline ('+n+'/'+total+')',false);
+    else if(n>0) paintOfflineBtns('⬇ Baixar áudios para usar offline ('+n+'/'+total+' já baixados)',false);
+}).catch(()=>{});
+
 // ======================== SERVICE WORKER ========================
 if('serviceWorker' in navigator){
     window.addEventListener('load',()=>{
@@ -4171,7 +4394,20 @@ rebuildVoiceTabs();
 initSampler(); // start loading samples in background
 
 // Idle animation
+let _idleLast=0;
 function idleDraw(){
+    if(window.LITE){   // modo leve: fundo parado, sem particulas (redesenha no max. 2x/s)
+        const now=performance.now();
+        if(!state.midiLoaded && now-_idleLast>500){
+            _idleLast=now;
+            const w=canvasContainer.getBoundingClientRect().width, h=canvasContainer.getBoundingClientRect().height;
+            const bg=mainCtx.createLinearGradient(0,0,0,h);
+            if(isLight()){ bg.addColorStop(0,'#f6efe5'); bg.addColorStop(1,'#ede2d2'); }
+            else { bg.addColorStop(0,'#130d09'); bg.addColorStop(1,'#22150d'); }
+            mainCtx.fillStyle=bg; mainCtx.fillRect(0,0,w,h);
+        }
+        requestAnimationFrame(idleDraw); return;
+    }
     if(!state.midiLoaded){
         const w=canvasContainer.getBoundingClientRect().width;
         const h=canvasContainer.getBoundingClientRect().height;
@@ -5119,12 +5355,47 @@ function fillScVoice(){
     if(sel.selectedIndex<0&&sel.options.length) sel.selectedIndex=0;
     sel.parentElement.style.display=used.length>1?'':'none';
 }
+
+// Modo grátis (Pro ativo): na partitura de um hino só o 1º sistema (primeira pauta) fica nítido;
+// o restante fica desfocado com cadeado e abre o aviso do Pro. Igual ao DigitaHinos Violino.
+// Quem pagou o Pro (PRO.ok) vê a partitura inteira, sem blur.
+let pbLockN=0;
+function pbLockScore(sd){
+    const first=sd.lay&&sd.lay[0]; if(!first) return;
+    const NS=PB_NS, W=sd.W, H=sd.H;
+    const open=()=>{ closeModals(); proPaywall('score'); };
+    sd.svgs.forEach((svg,pi)=>{
+        const id='pbLk'+(++pbLockN), kids=[...svg.childNodes];
+        const cut=pi===0?Math.min(H-120,first.y0+first.h-20):0;   // acima de "cut" fica nítido; abaixo, desfocado
+        const mk=(tag,a)=>{ const e=document.createElementNS(NS,tag); Object.keys(a||{}).forEach(k=>e.setAttribute(k,a[k])); return e; };
+        const defs=mk('defs'), flt=mk('filter',{id:id+'f',x:'-3%',y:'-3%',width:'106%',height:'106%'});
+        flt.append(mk('feGaussianBlur',{stdDeviation:'5.5'})); defs.append(flt);
+        const cB=mk('clipPath',{id:id+'b'}); cB.append(mk('rect',{x:0,y:cut,width:W,height:H-cut})); defs.append(cB);
+        const gClear=mk('g'); kids.forEach(k=>gClear.append(k));
+        const gBlur=gClear.cloneNode(true);
+        const blurWrap=mk('g',{'clip-path':'url(#'+id+'b)'}), blurIn=mk('g',{filter:'url(#'+id+'f)'});
+        blurIn.append(gBlur); blurWrap.append(blurIn);
+        svg.append(defs, blurWrap);
+        if(pi===0){
+            const cC=mk('clipPath',{id:id+'c'}); cC.append(mk('rect',{x:0,y:0,width:W,height:cut})); defs.append(cC);
+            const clearWrap=mk('g',{'clip-path':'url(#'+id+'c)'}); clearWrap.append(gClear); svg.append(clearWrap);
+        }
+        const by=pi===0?cut+26:H/2-34;
+        const banner=mk('g',{style:'cursor:pointer'});
+        banner.append(mk('rect',{x:W/2-250,y:by,width:500,height:68,rx:14,fill:'#1a110c','fill-opacity':'.93',stroke:'#f2c46b','stroke-width':1.5}));
+        const t1=mk('text',{x:W/2,y:by+30,'text-anchor':'middle','font-family':'Arial,Helvetica,sans-serif','font-size':19,'font-weight':'bold',fill:'#f2c46b'}); t1.textContent='🔒 Partitura completa: modo Pro';
+        const t2=mk('text',{x:W/2,y:by+53,'text-anchor':'middle','font-family':'Arial,Helvetica,sans-serif','font-size':13,fill:'#e8ddd0'}); t2.textContent='Toque aqui para ver todas as pautas e baixar em PDF';
+        banner.append(t1,t2); svg.append(banner);
+        banner.addEventListener('click',open); blurWrap.style.cursor='pointer'; blurWrap.addEventListener('click',open);
+    });
+}
 function renderScoreModal(){
     const body=$('scBody'); body.innerHTML=''; scoreData=null; $('scPdf').disabled=true;
     const msg=t=>{ const d=document.createElement('div'); d.className='pb-msg'; d.textContent=t; body.append(d); };
     if(!(scFromPlayer?(state.midiLoaded&&state.notes.length):scoreNotes.length)){ msg(scFromPlayer?'Abra um hino para ver a partitura.':'Escreva algumas notas na composição e volte aqui para ver a partitura.'); return; }
     try{
         scoreData=withScoreSource(()=>pbBuildScore({title:$('scTitle').value,mode:$('scMode').value,voice:'all',ts:scFromPlayer?playerTs():undefined}));
+        if(scFromPlayer&&!PRO.ok) pbLockScore(scoreData);   // só Pro vê a partitura inteira (blur com cadeado, igual ao Violino)
         scoreData.svgs.forEach(svg=>{ const p=document.createElement('div'); p.className='pb-paper'; svg.removeAttribute('width'); svg.removeAttribute('height'); p.append(svg); body.append(p); });
         $('scPdf').disabled=false; $('scPdf').textContent=PRO.ok?'⬇ Baixar PDF':'🔒 Baixar PDF (Pro)';
     }catch(e){ console.error(e); msg('Não foi possível montar a partitura desta composição.'); }

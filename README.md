@@ -37,3 +37,8 @@ No Acompanhamento a viola toca só as cifras e o **soprano toca ao fundo** (flau
 ## Correções
 - Notas que sumiam na virada do verso para o coro (hinos 6, 41, 61 e outros 30): a numeração das casas de repetição no arquivo começava no 2, e o app pulava o último compasso do verso.
 - Cordas soltas: sempre que uma ordem solta dá a mesma nota e não está em uso por outra nota, o app usa a corda solta em vez de apertar a casa.
+
+## Modo leve, áudios offline e partitura Pro
+- **Modo leve ⚡**: liga sozinho em celular fraco (memória ≤ 2 GB ou ≤ 4 núcleos), pelo botão ⚡ no topo (guarda a escolha) ou com `?lite=1` no endereço (`?lite=0` desliga só naquela visita). Desliga animações/sombras/backdrop-filter, limita a resolução do desenho (DPR ≤ 1,5), tira o reverb, anima a ~30 quadros/s e usa buffer de áudio maior para o som não picotar.
+- **Baixar áudios para usar offline** (botão no topo e na tela inicial): pré-baixa os 66 áudios das duas violas (aço + nylon, cerca de 9 MB) e guarda no aparelho, em cache separado que não é apagado quando o app atualiza; mostra o progresso e, se faltar algum, é só tocar de novo. O soprano ao fundo (flauta/violino/harmônio) fica guardado depois do primeiro uso com internet. Cada hino aberto também fica em cache para tocar offline depois.
+- **Partitura**: no modo grátis, a partitura de um hino mostra só o 1º sistema nítido; o restante fica desfocado com cadeado 🔒 (igual ao DigitaHinos Violino). Quem tem o Pro vê a partitura completa, sem blur.
