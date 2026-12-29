@@ -1,5 +1,5 @@
 // Mude este número a CADA publicação nova no GitHub (v3 -> v4 -> v5...)
-const CACHE_NAME = 'digitahinos-violacaipira-v6';
+const CACHE_NAME = 'digitahinos-violacaipira-v7';
 // Audios baixados pelo botao "Baixar audios para usar offline" (index.html).
 // Cache separado e preservado nas atualizacoes do app: nao apagar no activate.
 const AUDIO_CACHE = 'digitahinos-violacaipira-audios-v1';
